@@ -21,120 +21,59 @@ Execute the C Program for the desired output.
 # PROGRAM:
 
 ## Write a C program that illustrates two processes communicating using shared memory.
+
 ```
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 #include <sys/shm.h>
-#include <sys/types.h>
 #include <sys/wait.h>
 
-#define TEXT_SZ 2048  // Shared memory size
-
-struct shared_use_st {
-    int written;  
-    char some_text[TEXT_SZ];
+struct shared_st {
+    int written;
+    char text[2048];
 };
 
 int main() {
-    int shmid;
-    void *shared_memory = (void *)0;
-    struct shared_use_st *shared_stuff;
+    int id = shmget((key_t)1234, sizeof(struct shared_st), 0666 | IPC_CREAT); // Create [cite: 89]
+    struct shared_st *stuff = shmat(id, NULL, 0); // Attach [cite: 98]
+    stuff->written = 0;
 
-    // Create shared memory
-    shmid = shmget((key_t)1234, sizeof(struct shared_use_st), 0666 | IPC_CREAT);
-    if (shmid == -1) {
-        fprintf(stderr, "shmget failed\n");
-        exit(EXIT_FAILURE);
-    }
-    
-    // Print the shared memory ID in a predictable format
-    printf("Shared memory id = %d\n", shmid);
-    
-    // Attach to shared memory
-    shared_memory = shmat(shmid, (void *)0, 0);
-    if (shared_memory == (void *)-1) {
-        fprintf(stderr, "shmat failed\n");
-        exit(EXIT_FAILURE);
-    }
-    printf("Memory attached at %p\n", shared_memory);
-    
-    shared_stuff = (struct shared_use_st *)shared_memory;
-    shared_stuff->written = 0;
-
-    pid_t pid = fork();
-    
-    if (pid < 0) {
-        fprintf(stderr, "Fork failed\n");
-        exit(EXIT_FAILURE);
-    }
-
-    if (pid == 0) {  // Child process (Consumer)
+    if (fork() == 0) { // Child (Consumer) [cite: 109]
         while (1) {
-            while (shared_stuff->written == 0) {
-                sleep(1); // Wait for producer
+            if (stuff->written) {
+                printf("Received: %s", stuff->text);
+                if (strncmp(stuff->text, "end", 3) == 0) break;
+                stuff->written = 0;
             }
-
-            printf("Consumer received: %s", shared_stuff->some_text);
-
-            if (strncmp(shared_stuff->some_text, "end", 3) == 0) {
-                break;
-            }
-
-            shared_stuff->written = 0; // Reset for producer
+            sleep(1);
         }
-
-        // Detach shared memory
-        if (shmdt(shared_memory) == -1) {
-            fprintf(stderr, "shmdt failed\n");
-            exit(EXIT_FAILURE);
-        }
-        exit(EXIT_SUCCESS);
-    } else {  // Parent process (Producer)
-        char buffer[TEXT_SZ];
-
+        shmdt(stuff); // Detach 
+    } else { // Parent (Producer) [cite: 124]
         while (1) {
-            printf("Enter Some Text: ");
-            fgets(buffer, TEXT_SZ, stdin);
-
-            strncpy(shared_stuff->some_text, buffer, TEXT_SZ);
-            shared_stuff->written = 1;
-            printf(shared_stuff->some_text);
-
-            if (strncmp(buffer, "end", 3) == 0) {
-                break;
-            }
-
-            while (shared_stuff->written == 1) {
-                sleep(1); // Wait for consumer
-            }
+            printf("Enter text: ");
+            fgets(stuff->text, 2048, stdin);
+            stuff->written = 1;
+            if (strncmp(stuff->text, "end", 3) == 0) break;
+            while (stuff->written == 1) sleep(1);
         }
-
-        // Wait for child process (consumer) to finish
         wait(NULL);
-
-        // Detach and remove shared memory
-        if (shmdt(shared_memory) == -1) {
-            fprintf(stderr, "shmdt failed\n");
-            exit(EXIT_FAILURE);
-        }
-        
-        if (shmctl(shmid, IPC_RMID, 0) == -1) {
-            fprintf(stderr, "shmctl failed\n");
-            exit(EXIT_FAILURE);
-        }
-
-        exit(EXIT_SUCCESS);
+        shmdt(stuff); // Detach [cite: 142]
+        shmctl(id, IPC_RMID, 0); // Destroy [cite: 146]
     }
+    return 0;
 }
+
 ```
 
 
 
 
+
+
 ## OUTPUT
-<img width="1597" height="827" alt="image" src="https://github.com/user-attachments/assets/973ad7d2-435c-446f-b39d-98b726868595" />
+<img width="648" height="515" alt="image" src="https://github.com/user-attachments/assets/76b4105a-9392-417f-b36c-7cb887b685a8" />
 
 
 # RESULT:
